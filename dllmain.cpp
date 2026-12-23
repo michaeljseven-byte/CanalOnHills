@@ -7,73 +7,56 @@
  * Licensed under AGPL-3.0.
  */
 #include <windows.h>
-#include <iostream>
+#include "CanalPatch.h"
 #include "Runtime.h"
 #include "ProxyTypes.h"
 
-HANDLE mainThread;
-ProxyTypes::DllCreateGameContext base_DllCreateGameContext;
+// The game can unload a probe before a worker thread ever starts.
+// Load and patch only when a game context is actually requested.
+struct GameCoreApi {
+    ProxyTypes::DllCreateGameContext create;
+    ProxyTypes::DllDestroyGameContext destroy;
+};
 
-void ApplyMemoryPatch(uintptr_t relativeOffset, size_t size, const char* description) {
-    uintptr_t targetAddress = Runtime::GameCoreAddress + relativeOffset;
-    DWORD oldProtect;
-
-    if (VirtualProtect((LPVOID)targetAddress, size, PAGE_EXECUTE_READWRITE, &oldProtect)) {
-        memset((LPVOID)targetAddress, 0x90, size);
-        VirtualProtect((LPVOID)targetAddress, size, oldProtect, &oldProtect);
-        std::cout << "[CanalMod] " << description << " applied at 0x" << std::hex << targetAddress << "\n";
+static GameCoreApi InitializeGameCore() {
+    HMODULE core = Runtime::LoadGameCore();
+    if (!core) {
+        OutputDebugStringA("[CanalMod] Cannot load Expansion2 GameCore.\n");
+        return {};
     }
-    else {
-        std::cout << "[CanalMod] Failed to patch " << description << "\n";
+    auto create = reinterpret_cast<ProxyTypes::DllCreateGameContext>(
+        GetProcAddress(core, "DllCreateGameContext"));
+    auto destroy = reinterpret_cast<ProxyTypes::DllDestroyGameContext>(
+        GetProcAddress(core, "DllDestroyGameContext"));
+    if (!create || !destroy) {
+        OutputDebugStringA("[CanalMod] Missing GameCore context exports.\n");
+        FreeLibrary(core);
+        return {};
     }
+    OutputDebugStringA(Canal::apply(core) ? "[CanalMod] Both patches applied.\n"
+                                          : "[CanalMod] Patch skipped.\n");
+    // Keep the module loaded for the context and forwarded exports.
+    return {create, destroy};
 }
 
-static void InitHooks() {
-    std::cout << "Initializing Canal Mod Hooks...\n";
-
-    // 1. Canal地形检查补丁 (针对Districts_XP2表中的Canal字段的丘陵地形检查)
-    // 对应 180362ebd，指令长度 6 字节 (0F 85 A6 02 00 00)
-    ApplyMemoryPatch(0x362ebd, 6, "General Canal Hill Check");
-
-    // 2. CanalWonder路径搜索补丁(针对Buildings_XP2表中的CanalWonder字段的丘陵地形检查)
-    // 对应 1803639c9，指令长度 6 字节 (0F 85 12 06 00 00)
-    ApplyMemoryPatch(0x3639c9, 6, "Panama Canal Pathfinder Check");
+static const GameCoreApi& GetGameCoreApi() {
+    static const auto api = InitializeGameCore();
+    return api;
 }
 
-DWORD WINAPI MainThread(LPVOID lpParam) {
-    Runtime::Create(); // 加载真正的 GameCore_XP2_FinalRelease.dll
-    if (Runtime::GameCore) {
-        base_DllCreateGameContext = (ProxyTypes::DllCreateGameContext)GetProcAddress(Runtime::GameCore, "DllCreateGameContext");
-    }
-    return TRUE;
+// The game resolves both names before XP2 is loaded. Neither can be a forwarder.
+extern "C" __declspec(dllexport) void* __cdecl DllCreateGameContext(void) {
+    const auto& api = GetGameCoreApi();
+    return api.create ? api.create() : nullptr;
 }
 
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
-    switch (ul_reason_for_call) {
-    case DLL_PROCESS_ATTACH:
-        mainThread = CreateThread(0, 0, &MainThread, NULL, 0, NULL);
-        break;
-    case DLL_PROCESS_DETACH:
-        if (mainThread) CloseHandle(mainThread);
-        break;
-    }
-    return TRUE;
+extern "C" __declspec(dllexport) void __cdecl DllDestroyGameContext(void* context) {
+    if (!context) return;
+    const auto& api = GetGameCoreApi();
+    if (api.destroy) api.destroy(context);
 }
 
-extern "C" {
-    __declspec(dllexport) void* __cdecl DllCreateGameContext(void) {
-        // 等待主线程初始化完成
-        WaitForSingleObject(mainThread, INFINITE);
-
-        // 初始化所有 Patch
-        InitHooks();
-
-        // 调用原版函数
-        return base_DllCreateGameContext();
-    }
-}
-
-
+#ifdef _MSC_VER
 #pragma region ExportRedirectors
 #pragma comment(linker,"/export:??4HksCompilerSettings@@QEAAAEAU0@$$QEAU0@@Z=GameCore_XP2_FinalRelease.??4HksCompilerSettings@@QEAAAEAU0@$$QEAU0@@Z,@1")
 #pragma comment(linker,"/export:??4HksCompilerSettings@@QEAAAEAU0@AEBU0@@Z=GameCore_XP2_FinalRelease.??4HksCompilerSettings@@QEAAAEAU0@AEBU0@@Z,@2")
@@ -229,7 +212,6 @@ extern "C" {
 #pragma comment(linker,"/export:?setEmitStruct@HksCompilerSettings@@QEAAXH@Z=GameCore_XP2_FinalRelease.?setEmitStruct@HksCompilerSettings@@QEAAXH@Z,@152")
 #pragma comment(linker,"/export:?setGlobalMemoization@HksCompilerSettings@@QEAAXH@Z=GameCore_XP2_FinalRelease.?setGlobalMemoization@HksCompilerSettings@@QEAAXH@Z,@153")
 #pragma comment(linker,"/export:?setIntLiteralsEnabled@HksCompilerSettings@@QEAAXW4IntLiteralOptions@1@@Z=GameCore_XP2_FinalRelease.?setIntLiteralsEnabled@HksCompilerSettings@@QEAAXW4IntLiteralOptions@1@@Z,@154")
-// #pragma comment(linker,"/export:DllCreateGameContext=GameCore_XP2_FinalRelease.DllCreateGameContext,@155")
-#pragma comment(linker,"/export:DllDestroyGameContext=GameCore_XP2_FinalRelease.DllDestroyGameContext,@156")
 #pragma comment(linker,"/export:EXP_GetTelemetrySessionHash=GameCore_XP2_FinalRelease.EXP_GetTelemetrySessionHash,@157")
 #pragma endregion
+#endif

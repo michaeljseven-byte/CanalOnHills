@@ -23,6 +23,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="CanalPatch.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
     <ClInclude Include="Runtime.h">
       <Filter>头文件</Filter>
     </ClInclude>

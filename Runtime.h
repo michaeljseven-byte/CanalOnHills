@@ -11,7 +11,5 @@
 #include <windows.h>
 
 namespace Runtime {
-    extern HMODULE GameCore;
-    extern uintptr_t GameCoreAddress;
-    void Create();
+    HMODULE LoadGameCore();
 }

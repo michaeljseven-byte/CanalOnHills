@@ -10,6 +10,6 @@
 #include <windows.h>
 
 namespace ProxyTypes {
-    // 游戏初始化上下文的函数原型
     typedef void* (__cdecl* DllCreateGameContext)(void);
+    typedef void (__cdecl* DllDestroyGameContext)(void*);
 }

@@ -361,3 +361,21 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# Local tools and workspace state
+.workbuddy/
+.vscode/
+.idea/
+.codex/
+/build.ps1
+/tests/
+/toolchain.local.txt
+*.gpr
+*.rep/
+
+# Game binaries and native build artifacts
+*.dll
+*.exe
+*.dll.a
+*.o
+/CanalOnHills.def

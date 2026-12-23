@@ -8,16 +8,20 @@
  */
 // Runtime.cpp
 #include "Runtime.h"
-#include <iostream>
+
+#include <cwchar>
 
 namespace Runtime {
-    HMODULE GameCore = NULL;
-    uintptr_t GameCoreAddress = 0;
-
-    void Create() {
-        GameCore = LoadLibrary(TEXT("../../../DLC/Expansion2/Binaries/Win64/GameCore_XP2_FinalRelease.dll"));
-        if (GameCore) {
-            GameCoreAddress = reinterpret_cast<uintptr_t>(GameCore);
-        }
+    HMODULE LoadGameCore() {
+        // Resolve from Base\Binaries\Win64Steam, independent of the working directory.
+        wchar_t path[32768];
+        DWORD length = GetModuleFileNameW(nullptr, path, _countof(path));
+        if (!length || length >= _countof(path)) return nullptr;
+        constexpr wchar_t suffix[] =
+            L"\\..\\..\\..\\DLC\\Expansion2\\Binaries\\Win64\\GameCore_XP2_FinalRelease.dll";
+        wchar_t* end = wcsrchr(path, L'\\');
+        if (!end || (end - path) + _countof(suffix) > _countof(path)) return nullptr;
+        wmemcpy(end, suffix, _countof(suffix));
+        return LoadLibraryW(path);
     }
 }
